@@ -44,6 +44,7 @@ type Options struct {
 	ShowTimestamp bool
 	ShowVersion   bool
 	ShowHelp      bool
+	Language      string
 	Port          int // default is set by flags (80). Must be 1..65535.
 
 	CSVAuto       bool
@@ -187,7 +188,7 @@ func (r *Runner) DisplayHost() string {
 }
 
 func (r *Runner) PrintSummary() {
-	printSummary(r.stats, r.opts.VerboseMode, r.DisplayHost(), r.port)
+	printSummary(r.stats, r.opts.VerboseMode, r.DisplayHost(), r.port, r.opts.Language)
 }
 
 func (r *Runner) SentCount() int64 {
@@ -207,7 +208,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				sanitizeFilename(r.host),
 				time.Now().Format("20060102-150405"))
 		}
-		r.csv = startCSVWriter(r.opts.CSVPath, &r.csvWG, r.opts.CSVFlushEvery, r.opts.CSVFlushTick)
+		r.csv = startCSVWriter(r.opts.CSVPath, &r.csvWG, r.opts.CSVFlushEvery, r.opts.CSVFlushTick, r.opts.Language)
 		defer func() {
 			close(r.csv)
 			r.csvWG.Wait()
@@ -242,13 +243,13 @@ func (r *Runner) Run(ctx context.Context) error {
 
 func (r *Runner) printIntro() {
 	if net.ParseIP(r.host) == nil {
-		fmt.Printf("正在对 %s [%s - %s] 端口 %s 执行 TCP Ping\n", r.host, r.ipType, r.chosenIP, r.port)
+		fmt.Printf(msg(r.opts.Language).introDomain, r.host, r.ipType, r.chosenIP, r.port)
 	} else {
-		fmt.Printf("正在对 %s 端口 %s 执行 TCP Ping\n", r.host, r.port)
+		fmt.Printf(msg(r.opts.Language).introIP, r.host, r.port)
 	}
 
 	if r.opts.VerboseMode && len(r.allIPs) > 1 {
-		fmt.Printf("域名 %s 解析到的所有IP地址:\n", r.host)
+		fmt.Printf(msg(r.opts.Language).resolvedIPs, r.host)
 		for i, ip := range r.allIPs {
 			if ip.To4() != nil {
 				fmt.Printf("  [%d] IPv4: %s\n", i+1, ip.String())
@@ -256,7 +257,7 @@ func (r *Runner) printIntro() {
 				fmt.Printf("  [%d] IPv6: %s\n", i+1, ip.String())
 			}
 		}
-		fmt.Printf("使用IP地址: %s\n\n", r.chosenIP)
+		fmt.Printf(msg(r.opts.Language).usingIP, r.chosenIP)
 	}
 }
 
@@ -264,10 +265,10 @@ func (r *Runner) resolve(ctx context.Context) error {
 	if ip := net.ParseIP(r.host); ip != nil {
 		isV4 := ip.To4() != nil
 		if r.opts.UseIPv4 && !isV4 {
-			return fmt.Errorf("地址 %s 不是 IPv4 地址", r.host)
+			return fmt.Errorf(msg(r.opts.Language).notIPv4, r.host)
 		}
 		if r.opts.UseIPv6 && isV4 {
-			return fmt.Errorf("地址 %s 不是 IPv6 地址", r.host)
+			return fmt.Errorf(msg(r.opts.Language).notIPv6, r.host)
 		}
 		r.allIPs = []net.IP{ip}
 		r.chooseIP(ip)
@@ -281,9 +282,9 @@ func (r *Runner) resolve(ctx context.Context) error {
 	dnsServerAddr := ""
 	if strings.TrimSpace(r.opts.DNSServer) != "" {
 		var err error
-		dnsServerAddr, err = normalizeDNSServer(r.opts.DNSServer)
+		dnsServerAddr, err = normalizeDNSServer(r.opts.DNSServer, r.opts.Language)
 		if err != nil {
-			return fmt.Errorf("DNS 服务器地址无效: %w", err)
+			return fmt.Errorf(msg(r.opts.Language).invalidDNSServer, err)
 		}
 
 		dialer := &net.Dialer{Timeout: r.opts.DNSTimeout}
@@ -298,12 +299,12 @@ func (r *Runner) resolve(ctx context.Context) error {
 	ipAddrs, err := res.LookupIPAddr(dnsCtx, r.host)
 	if err != nil {
 		if dnsServerAddr != "" {
-			return fmt.Errorf("通过 DNS 服务器 %s 解析 %s 失败: %w", dnsServerAddr, r.host, err)
+			return fmt.Errorf(msg(r.opts.Language).resolveFailedWithDNS, dnsServerAddr, r.host, err)
 		}
-		return fmt.Errorf("解析 %s 失败: %w", r.host, err)
+		return fmt.Errorf(msg(r.opts.Language).resolveFailed, r.host, err)
 	}
 	if len(ipAddrs) == 0 {
-		return fmt.Errorf("未找到 %s 的 IP 地址", r.host)
+		return fmt.Errorf(msg(r.opts.Language).noIPAddress, r.host)
 	}
 
 	r.allIPs = make([]net.IP, 0, len(ipAddrs))
@@ -320,7 +321,7 @@ func (r *Runner) resolve(ctx context.Context) error {
 			}
 		}
 		if chosen == nil {
-			return fmt.Errorf("未找到 %s 的 IPv4 地址", r.host)
+			return fmt.Errorf(msg(r.opts.Language).noIPv4, r.host)
 		}
 	} else if r.opts.UseIPv6 {
 		for _, ip := range r.allIPs {
@@ -330,7 +331,7 @@ func (r *Runner) resolve(ctx context.Context) error {
 			}
 		}
 		if chosen == nil {
-			return fmt.Errorf("未找到 %s 的 IPv6 地址", r.host)
+			return fmt.Errorf(msg(r.opts.Language).noIPv6, r.host)
 		}
 	} else {
 		for _, ip := range r.allIPs {
@@ -348,7 +349,7 @@ func (r *Runner) resolve(ctx context.Context) error {
 			}
 		}
 		if chosen == nil {
-			return fmt.Errorf("未找到 %s 的可用 IP 地址", r.host)
+			return fmt.Errorf(msg(r.opts.Language).noUsableIP, r.host)
 		}
 	}
 
@@ -392,9 +393,9 @@ func (r *Runner) pingOnce(ctx context.Context, seq int) {
 	}
 
 	if !success {
-		fmt.Print(errorText(fmt.Sprintf("%sTCP连接失败 %s:%s: seq=%d 错误=%v\n", prefix, r.chosenIP, r.port, seq, err), r.opts.ColorOutput))
+		fmt.Print(errorText(fmt.Sprintf(msg(r.opts.Language).connectFailed, prefix, r.chosenIP, r.port, seq, err), r.opts.ColorOutput))
 		if r.opts.VerboseMode {
-			fmt.Printf("%s  详细信息: 连接尝试耗时 %.2fms, 目标 %s\n", prefix, durMS(rtt), addr)
+			fmt.Printf(msg(r.opts.Language).failedDetails, prefix, durMS(rtt), addr)
 		}
 		sendCSVRow(r.csv, []string{
 			ts,
@@ -411,15 +412,15 @@ func (r *Runner) pingOnce(ctx context.Context, seq int) {
 	}
 	defer func() {
 		if cerr := conn.Close(); cerr != nil && r.opts.VerboseMode {
-			fmt.Printf("  关闭连接时出错: %v\n", cerr)
+			fmt.Printf(msg(r.opts.Language).closeError, cerr)
 		}
 	}()
 
 	localAddr := conn.LocalAddr().String()
 
-	fmt.Print(successText(fmt.Sprintf("%s从 %s:%s 收到响应: seq=%d time=%.2fms\n", prefix, r.chosenIP, r.port, seq, durMS(rtt)), r.opts.ColorOutput))
+	fmt.Print(successText(fmt.Sprintf(msg(r.opts.Language).response, prefix, r.chosenIP, r.port, seq, durMS(rtt)), r.opts.ColorOutput))
 	if r.opts.VerboseMode {
-		fmt.Printf("%s  详细信息: 本地地址=%s, 远程地址=%s\n", prefix, localAddr, addr)
+		fmt.Printf(msg(r.opts.Language).successDetails, prefix, localAddr, addr)
 	}
 
 	sendCSVRow(r.csv, []string{
@@ -439,7 +440,7 @@ func (r *Runner) pingOnce(ctx context.Context, seq int) {
 // CSV writer
 // =====================
 
-func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick time.Duration) chan []string {
+func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick time.Duration, lang string) chan []string {
 	if flushEvery <= 0 {
 		flushEvery = defaultCSVFlushEvery
 	}
@@ -455,7 +456,7 @@ func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick t
 
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "无法打开 CSV 文件 %s: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, msg(lang).csvOpenError, path, err)
 			for range ch {
 			}
 			return
@@ -463,7 +464,7 @@ func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick t
 		defer func() {
 			_ = f.Sync()
 			if cerr := f.Close(); cerr != nil {
-				fmt.Fprintf(os.Stderr, "关闭 CSV 文件失败: %v\n", cerr)
+				fmt.Fprintf(os.Stderr, msg(lang).csvCloseError, cerr)
 			}
 		}()
 
@@ -473,13 +474,13 @@ func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick t
 		flush := func() {
 			w.Flush()
 			if err := w.Error(); err != nil {
-				fmt.Fprintf(os.Stderr, "CSV flush 错误: %v\n", err)
+				fmt.Fprintf(os.Stderr, msg(lang).csvFlushError, err)
 			}
 		}
 
 		if fi, err := f.Stat(); err == nil && fi.Size() == 0 {
 			if err := w.Write([]string{"timestamp", "seq", "host", "ip", "port", "elapsed_ms", "success", "error", "local_addr"}); err != nil {
-				fmt.Fprintf(os.Stderr, "写入 CSV header 失败: %v\n", err)
+				fmt.Fprintf(os.Stderr, msg(lang).csvHeaderError, err)
 			}
 			flush()
 		}
@@ -502,7 +503,7 @@ func startCSVWriter(path string, wg *sync.WaitGroup, flushEvery int, flushTick t
 				}
 
 				if err := w.Write(row); err != nil {
-					fmt.Fprintf(os.Stderr, "CSV 写入错误: %v\n", err)
+					fmt.Fprintf(os.Stderr, msg(lang).csvWriteError, err)
 					continue
 				}
 				rowCount++
@@ -546,7 +547,7 @@ func sendCSVRow(ch chan<- []string, row []string) {
 // =====================
 
 func setupFlags(opts *Options) {
-	flag.Usage = func() { printHelp() }
+	flag.Usage = func() { printHelp(normalizeLanguage(opts.Language)) }
 
 	flag.BoolVar(&opts.UseIPv4, "4", false, "")
 	flag.BoolVar(&opts.UseIPv4, "ipv4", false, "")
@@ -586,8 +587,11 @@ func setupFlags(opts *Options) {
 	flag.BoolVar(&opts.ShowVersion, "version", false, "")
 	flag.BoolVar(&opts.ShowHelp, "h", false, "")
 	flag.BoolVar(&opts.ShowHelp, "help", false, "")
+	flag.StringVar(&opts.Language, "lang", defaultLanguage(), "")
+	flag.StringVar(&opts.Language, "language", defaultLanguage(), "")
 
 	flag.Parse()
+	opts.Language = normalizeLanguage(opts.Language)
 
 	opts.Interval = time.Duration(*intervalMS) * time.Millisecond
 	opts.Timeout = time.Duration(*timeoutMS) * time.Millisecond
@@ -610,29 +614,29 @@ func isValidPort(n int) bool {
 
 func validateOptions(opts *Options) error {
 	if opts.UseIPv4 && opts.UseIPv6 {
-		return errors.New("无法同时使用 -4 和 -6 标志")
+		return errors.New(msg(opts.Language).ipv4IPv6Conflict)
 	}
 	if opts.Interval <= 0 {
-		return errors.New("间隔时间必须大于 0")
+		return errors.New(msg(opts.Language).intervalPositive)
 	}
 	if opts.Timeout <= 0 {
-		return errors.New("超时时间必须大于 0")
+		return errors.New(msg(opts.Language).timeoutPositive)
 	}
 	if opts.DNSTimeout <= 0 {
-		return errors.New("DNS 超时时间必须大于 0")
+		return errors.New(msg(opts.Language).dnsTimeoutPositive)
 	}
 	if strings.TrimSpace(opts.DNSServer) != "" {
-		if _, err := normalizeDNSServer(opts.DNSServer); err != nil {
-			return fmt.Errorf("DNS 服务器地址无效: %w", err)
+		if _, err := normalizeDNSServer(opts.DNSServer, opts.Language); err != nil {
+			return fmt.Errorf(msg(opts.Language).invalidDNSServer, err)
 		}
 	}
 	if !isValidPort(opts.Port) {
-		return errors.New("端口号必须是 1 到 65535 之间的整数")
+		return errors.New(msg(opts.Language).portRange)
 	}
 	return nil
 }
 
-func normalizeDNSServer(raw string) (string, error) {
+func normalizeDNSServer(raw string, lang string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
@@ -644,7 +648,7 @@ func normalizeDNSServer(raw string) (string, error) {
 	}
 
 	if net.ParseIP(host) == nil {
-		return "", fmt.Errorf("DNS 主机必须是 IP 地址: %s", host)
+		return "", fmt.Errorf(msg(lang).dnsHostMustBeIP, host)
 	}
 
 	if port == "" {
@@ -653,7 +657,7 @@ func normalizeDNSServer(raw string) (string, error) {
 
 	portNum, err := strconv.Atoi(port)
 	if err != nil || !isValidPort(portNum) {
-		return "", errors.New("DNS 端口号必须是 1 到 65535 之间的整数")
+		return "", errors.New(msg(lang).dnsPortRange)
 	}
 
 	return net.JoinHostPort(host, port), nil
@@ -661,7 +665,7 @@ func normalizeDNSServer(raw string) (string, error) {
 
 func parseTarget(opts *Options, args []string) (host string, port string, err error) {
 	if len(args) < 1 {
-		return "", "", errors.New("需要提供主机参数\n\n用法: tcping [选项] <主机> [端口]\n尝试 'tcping -h' 获取更多信息")
+		return "", "", errors.New(msg(opts.Language).missingHost)
 	}
 
 	rawHost := strings.TrimSpace(args[0])
@@ -679,7 +683,7 @@ func parseTarget(opts *Options, args []string) (host string, port string, err er
 
 	portNum, e := strconv.Atoi(p)
 	if e != nil || !isValidPort(portNum) {
-		return "", "", errors.New("端口号必须是 1 到 65535 之间的整数")
+		return "", "", errors.New(msg(opts.Language).portRange)
 	}
 
 	return h, p, nil
@@ -715,11 +719,172 @@ func splitHostMaybeWithPort(s string) (host string, port string) {
 // Output / helpers
 // =====================
 
-func printHelp() {
-	fmt.Printf(`%s %s - TCP 连接测试工具
+type messages struct {
+	introDomain          string
+	introIP              string
+	resolvedIPs          string
+	usingIP              string
+	notIPv4              string
+	notIPv6              string
+	invalidDNSServer     string
+	resolveFailedWithDNS string
+	resolveFailed        string
+	noIPAddress          string
+	noIPv4               string
+	noIPv6               string
+	noUsableIP           string
+	connectFailed        string
+	failedDetails        string
+	closeError           string
+	response             string
+	successDetails       string
+	ipv4IPv6Conflict     string
+	intervalPositive     string
+	timeoutPositive      string
+	dnsTimeoutPositive   string
+	portRange            string
+	dnsHostMustBeIP      string
+	dnsPortRange         string
+	missingHost          string
+	versionLine          string
+	summaryHeader        string
+	summaryCounts        string
+	summaryRTT           string
+	summaryJitter        string
+	errorPrefix          string
+	csvOpenError         string
+	csvCloseError        string
+	csvFlushError        string
+	csvHeaderError       string
+	csvWriteError        string
+}
+
+var englishMessages = messages{
+	introDomain:          "TCP Ping %s [%s - %s] on port %s\n",
+	introIP:              "TCP Ping %s on port %s\n",
+	resolvedIPs:          "All IP addresses resolved for %s:\n",
+	usingIP:              "Using IP address: %s\n\n",
+	notIPv4:              "address %s is not an IPv4 address",
+	notIPv6:              "address %s is not an IPv6 address",
+	invalidDNSServer:     "invalid DNS server address: %w",
+	resolveFailedWithDNS: "failed with DNS server %s while resolving %s: %w",
+	resolveFailed:        "failed to resolve %s: %w",
+	noIPAddress:          "no IP address found for %s",
+	noIPv4:               "no IPv4 address found for %s",
+	noIPv6:               "no IPv6 address found for %s",
+	noUsableIP:           "no usable IP address found for %s",
+	connectFailed:        "%sTCP connection failed %s:%s: seq=%d error=%v\n",
+	failedDetails:        "%s  Details: connection attempt took %.2fms, target %s\n",
+	closeError:           "  error closing connection: %v\n",
+	response:             "%sResponse from %s:%s: seq=%d time=%.2fms\n",
+	successDetails:       "%s  Details: local address=%s, remote address=%s\n",
+	ipv4IPv6Conflict:     "cannot use -4 and -6 at the same time",
+	intervalPositive:     "interval must be greater than 0",
+	timeoutPositive:      "timeout must be greater than 0",
+	dnsTimeoutPositive:   "DNS timeout must be greater than 0",
+	portRange:            "port must be an integer between 1 and 65535",
+	dnsHostMustBeIP:      "DNS host must be an IP address: %s",
+	dnsPortRange:         "DNS port must be an integer between 1 and 65535",
+	missingHost:          "host argument is required\n\nUsage: tcping [options] <host> [port]\nTry 'tcping -h' for more information",
+	versionLine:          "%s version %s\n",
+	summaryHeader:        "\n--- TCP ping statistics for %s port %s ---\n",
+	summaryCounts:        "Sent = %d, Received = %d, Lost = %d (%.1f%% loss)\n",
+	summaryRTT:           "Round-trip time (RTT): min = %.2fms, max = %.2fms, avg = %.2fms\n",
+	summaryJitter:        "Jitter: avg = %.2fms\n",
+	errorPrefix:          "Error: %v\n",
+	csvOpenError:         "failed to open CSV file %s: %v\n",
+	csvCloseError:        "failed to close CSV file: %v\n",
+	csvFlushError:        "CSV flush error: %v\n",
+	csvHeaderError:       "failed to write CSV header: %v\n",
+	csvWriteError:        "CSV write error: %v\n",
+}
+
+var chineseMessages = messages{
+	introDomain:          "正在对 %s [%s - %s] 端口 %s 执行 TCP Ping\n",
+	introIP:              "正在对 %s 端口 %s 执行 TCP Ping\n",
+	resolvedIPs:          "域名 %s 解析到的所有IP地址:\n",
+	usingIP:              "使用IP地址: %s\n\n",
+	notIPv4:              "地址 %s 不是 IPv4 地址",
+	notIPv6:              "地址 %s 不是 IPv6 地址",
+	invalidDNSServer:     "DNS 服务器地址无效: %w",
+	resolveFailedWithDNS: "通过 DNS 服务器 %s 解析 %s 失败: %w",
+	resolveFailed:        "解析 %s 失败: %w",
+	noIPAddress:          "未找到 %s 的 IP 地址",
+	noIPv4:               "未找到 %s 的 IPv4 地址",
+	noIPv6:               "未找到 %s 的 IPv6 地址",
+	noUsableIP:           "未找到 %s 的可用 IP 地址",
+	connectFailed:        "%sTCP连接失败 %s:%s: seq=%d 错误=%v\n",
+	failedDetails:        "%s  详细信息: 连接尝试耗时 %.2fms, 目标 %s\n",
+	closeError:           "  关闭连接时出错: %v\n",
+	response:             "%s从 %s:%s 收到响应: seq=%d time=%.2fms\n",
+	successDetails:       "%s  详细信息: 本地地址=%s, 远程地址=%s\n",
+	ipv4IPv6Conflict:     "无法同时使用 -4 和 -6 标志",
+	intervalPositive:     "间隔时间必须大于 0",
+	timeoutPositive:      "超时时间必须大于 0",
+	dnsTimeoutPositive:   "DNS 超时时间必须大于 0",
+	portRange:            "端口号必须是 1 到 65535 之间的整数",
+	dnsHostMustBeIP:      "DNS 主机必须是 IP 地址: %s",
+	dnsPortRange:         "DNS 端口号必须是 1 到 65535 之间的整数",
+	missingHost:          "需要提供主机参数\n\n用法: tcping [选项] <主机> [端口]\n尝试 'tcping -h' 获取更多信息",
+	versionLine:          "%s 版本 %s\n",
+	summaryHeader:        "\n--- 目标 %s 端口 %s 的 TCP ping 统计 ---\n",
+	summaryCounts:        "已发送 = %d, 已接收 = %d, 丢失 = %d (%.1f%% 丢失)\n",
+	summaryRTT:           "往返时间(RTT): 最小 = %.2fms, 最大 = %.2fms, 平均 = %.2fms\n",
+	summaryJitter:        "抖动(Jitter): 平均 = %.2fms\n",
+	errorPrefix:          "错误: %v\n",
+	csvOpenError:         "无法打开 CSV 文件 %s: %v\n",
+	csvCloseError:        "关闭 CSV 文件失败: %v\n",
+	csvFlushError:        "CSV flush 错误: %v\n",
+	csvHeaderError:       "写入 CSV header 失败: %v\n",
+	csvWriteError:        "CSV 写入错误: %v\n",
+}
+
+func msg(lang string) messages {
+	if normalizeLanguage(lang) == "zh" {
+		return chineseMessages
+	}
+	return englishMessages
+}
+
+func defaultLanguage() string {
+	for _, key := range []string{"TCPING_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
+		value := strings.TrimSpace(os.Getenv(key))
+		if value != "" {
+			return normalizeLanguage(value)
+		}
+	}
+	return "en"
+}
+
+func normalizeLanguage(lang string) string {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	lang = strings.ReplaceAll(lang, "_", "-")
+	if lang == "" || lang == "auto" {
+		return defaultLanguageFromLocale()
+	}
+	if strings.HasPrefix(lang, "zh") || strings.Contains(lang, "chinese") || strings.Contains(lang, "中文") {
+		return "zh"
+	}
+	return "en"
+}
+
+func defaultLanguageFromLocale() string {
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+		value = strings.ReplaceAll(value, "_", "-")
+		if strings.HasPrefix(value, "zh") {
+			return "zh"
+		}
+	}
+	return "en"
+}
+
+func printHelp(lang string) {
+	if normalizeLanguage(lang) == "zh" {
+		fmt.Printf(`%s %s - TCP 连接测试工具
 
 描述:
-    %s 测试到目标主机和端口的TCP连接性。
+    %s 测试到目标主机和端口的 TCP 连接性。
 
 用法:
     tcping [选项] <主机> [端口]      (默认端口: 80)
@@ -732,13 +897,14 @@ func printHelp() {
     -t, --interval <毫秒>       请求间隔 (默认: 1000)
     -w, --timeout <毫秒>        连接超时 (默认: 1000)
         --dns-timeout <毫秒>    DNS 解析超时 (默认: 1500)
-	    --dns-server <地址>     指定 DNS 服务器 (如: 8.8.8.8 或 8.8.8.8:53)
+        --dns-server <地址>     指定 DNS 服务器 (如: 8.8.8.8 或 8.8.8.8:53)
     -c, --color                 启用彩色输出
     -v, --verbose               启用详细模式
-	-D, --timestamp             显示时间戳 (yyyy-mm-dd hh:mm:ss)
+    -D, --timestamp             显示时间戳 (yyyy-mm-dd hh:mm:ss)
     -o, --csv                   在当前目录生成 CSV 文件记录
         --csv-flush-every <N>   每 N 行 flush 一次 (默认: 50)
         --csv-flush-tick <毫秒> 定时 flush (默认: 1000)
+        --lang <语言>           输出语言: auto, en, zh (默认: 根据环境自动选择)
     -V, --version               显示版本信息
     -h, --help                  显示帮助信息
 
@@ -749,33 +915,73 @@ func printHelp() {
     tcping -p 443 google.com
     tcping -4 -n 5 8.8.8.8 443
     tcping -w 2000 example.com 22
-	tcping --dns-server 1.1.1.1 github.com 443
-    tcping -c -v example.com 443
+    tcping --dns-server 1.1.1.1 github.com 443
+    tcping --lang en -c -v example.com 443
+
+`, programName, version, programName)
+		return
+	}
+
+	fmt.Printf(`%s %s - TCP connection testing tool
+
+Description:
+    %s tests TCP connectivity to a target host and port.
+
+Usage:
+    tcping [options] <host> [port]      (default port: 80)
+
+Options:
+    -4, --ipv4                  Force IPv4
+    -6, --ipv6                  Force IPv6
+    -n, --count <count>         Number of requests to send (default: unlimited)
+    -p, --port <port>           Port to connect to (default: 80)
+    -t, --interval <ms>         Request interval in milliseconds (default: 1000)
+    -w, --timeout <ms>          Connection timeout in milliseconds (default: 1000)
+        --dns-timeout <ms>      DNS lookup timeout in milliseconds (default: 1500)
+        --dns-server <address>  DNS server to use (for example: 8.8.8.8 or 8.8.8.8:53)
+    -c, --color                 Enable colored output
+    -v, --verbose               Enable verbose mode
+    -D, --timestamp             Show timestamps (yyyy-mm-dd hh:mm:ss)
+    -o, --csv                   Generate a CSV log file in the current directory
+        --csv-flush-every <N>   Flush after every N rows (default: 50)
+        --csv-flush-tick <ms>   Flush periodically in milliseconds (default: 1000)
+        --lang <language>       Output language: auto, en, zh (default: auto-detect from environment)
+    -V, --version               Show version information
+    -h, --help                  Show this help message
+
+Examples:
+    tcping google.com
+    tcping google.com 443
+    tcping google.com:443
+    tcping -p 443 google.com
+    tcping -4 -n 5 8.8.8.8 443
+    tcping -w 2000 example.com 22
+    tcping --dns-server 1.1.1.1 github.com 443
+    tcping --lang zh -c -v example.com 443
 
 `, programName, version, programName)
 }
-
-func printVersion() {
-	fmt.Printf("%s 版本 %s\n", programName, version)
+func printVersion(lang string) {
+	fmt.Printf(msg(lang).versionLine, programName, version)
 	fmt.Println(copyright)
 }
 
-func printSummary(stats *Statistics, verbose bool, displayHost, port string) {
+func printSummary(stats *Statistics, verbose bool, displayHost, port string, lang string) {
 	s := stats.Snapshot()
 
-	fmt.Printf("\n\n--- 目标 %s 端口 %s 的 TCP ping 统计 ---\n", displayHost, port)
+	fmt.Printf(msg(lang).summaryHeader, displayHost, port)
 	if s.Sent == 0 {
 		return
 	}
 
 	lossRate := float64(s.Sent-s.Received) / float64(s.Sent) * 100
-	fmt.Printf("已发送 = %d, 已接收 = %d, 丢失 = %d (%.1f%% 丢失)\n", s.Sent, s.Received, s.Sent-s.Received, lossRate)
+	fmt.Printf(msg(lang).summaryCounts, s.Sent, s.Received, s.Sent-s.Received, lossRate)
 
 	if s.Received > 0 {
-		fmt.Printf("往返时间(RTT): 最小 = %.2fms, 最大 = %.2fms, 平均 = %.2fms\n",
+		fmt.Printf(msg(lang).summaryRTT,
 			durMS(s.Min), durMS(s.Max), durMS(s.Avg))
 		if verbose {
-			fmt.Printf("抖动(Jitter): 平均 = %.2fms\n", durMS(s.JitterAvg))
+			fmt.Printf(msg(lang).summaryJitter, durMS(s.JitterAvg))
 		}
 	}
 }
@@ -830,23 +1036,23 @@ func main() {
 	setupFlags(opts)
 
 	if opts.ShowHelp {
-		printHelp()
+		printHelp(opts.Language)
 		os.Exit(0)
 	}
 	if opts.ShowVersion {
-		printVersion()
+		printVersion(opts.Language)
 		os.Exit(0)
 	}
 
 	applyDefaults(opts)
 	if err := validateOptions(opts); err != nil {
-		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+		fmt.Fprintf(os.Stderr, msg(opts.Language).errorPrefix, err)
 		os.Exit(1)
 	}
 
 	host, port, err := parseTarget(opts, flag.Args())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+		fmt.Fprintf(os.Stderr, msg(opts.Language).errorPrefix, err)
 		os.Exit(1)
 	}
 
@@ -865,12 +1071,11 @@ func main() {
 	var runErr error
 	select {
 	case <-interrupt:
-		fmt.Printf("\n操作被中断。\n")
 		cancel()
 		runErr = <-done
 	case runErr = <-done:
 		if runErr != nil && !errors.Is(runErr, context.Canceled) {
-			fmt.Fprintf(os.Stderr, "错误: %v\n", runErr)
+			fmt.Fprintf(os.Stderr, msg(opts.Language).errorPrefix, runErr)
 		}
 	}
 

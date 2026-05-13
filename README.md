@@ -4,7 +4,7 @@
 [![Go Version](https://img.shields.io/badge/Go-1.25+-blue.svg)](https://golang.org/)
 [![Version](https://img.shields.io/badge/Version-v1.7.4-green.svg)](https://github.com/nodeseeker/tcping/releases)
 
-一款基于Golang的高性能TCP Ping工具，支持IPv4、IPv6和域名解析，提供丰富的自定义选项和详细的连接信息展示。
+一款基于Golang的高性能TCP Ping工具，支持IPv4、IPv6、域名解析以及中英文输出，提供丰富的自定义选项和详细的连接信息展示。
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/nodeseeker/tcping/refs/heads/main/assets/demo.jpg" alt="releases_example" width="80%" />
@@ -144,10 +144,27 @@ tcping [选项] <主机> [端口]
 | `-c` | `--color` | 启用彩色输出 | 关闭 |
 | `-v` | `--verbose` | 启用详细模式（包含抖动统计） | 关闭 |
 | `-D` | `--timestamp` | 在每条结果前显示时间戳（yyyy-mm-dd hh:mm:ss） | 关闭 |
+|  | `--lang` / `--language` | 设置输出语言：`auto`、`en`、`zh` | 根据环境自动检测 |
 | `-V` | `--version` | 显示版本信息 | - |
 | `-h` | `--help` | 显示帮助信息 | - |
 | `-o` | `--csv` | 在当前目录生成csv文件记录 | 关闭 |
  
+
+## 🌍 输出语言
+
+TCPing 支持中文和英文输出。默认会根据 `TCPING_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` 等环境变量自动选择语言；也可以通过命令行显式指定：
+
+```bash
+tcping --lang en example.com 443
+tcping --language zh example.com 443
+```
+
+英文帮助示例：
+
+```bash
+tcping --lang en --help
+```
+
 
 
 
@@ -163,8 +180,6 @@ $ tcping google.com
 从 142.250.191.14:80 收到响应: seq=1 time=29.78ms
 从 142.250.191.14:80 收到响应: seq=2 time=30.12ms
 ^C
-操作被中断。
-
 --- 目标主机 TCP ping 统计 ---
 已发送 = 3, 已接收 = 3, 丢失 = 0 (0.0% 丢失)
 往返时间(RTT): 最小 = 29.78ms, 最大 = 31.45ms, 平均 = 30.45ms
@@ -209,8 +224,6 @@ $ tcping -6 ipv6.google.com 443
 从 2404:6800:4003:c04::8b:443 收到响应: seq=0 time=36.24ms
 从 2404:6800:4003:c04::8b:443 收到响应: seq=1 time=35.87ms
 ^C
-操作被中断。
-
 --- 目标主机 TCP ping 统计 ---
 已发送 = 2, 已接收 = 2, 丢失 = 0 (0.0% 丢失)
 往返时间(RTT): 最小 = 35.87ms, 最大 = 36.24ms, 平均 = 36.06ms
@@ -232,8 +245,6 @@ $ tcping -c -v github.com 443
 从 20.205.243.166:443 收到响应: seq=2 time=136.78ms
   详细信息: 本地地址=192.168.1.100:50125, 远程地址=20.205.243.166:443
 ^C
-操作被中断。
-
 --- 目标主机 TCP ping 统计 ---
 已发送 = 3, 已接收 = 3, 丢失 = 0 (0.0% 丢失)
 往返时间(RTT): 最小 = 136.78ms, 最大 = 140.12ms, 平均 = 138.45ms
@@ -298,8 +309,6 @@ $ tcping -w 100 slow-server.example.com 80
 TCP连接失败 203.0.113.1:80: seq=0 错误=连接超时
 TCP连接失败 203.0.113.1:80: seq=1 错误=连接超时
 ^C
-操作被中断。
-
 --- 目标主机 TCP ping 统计 ---
 已发送 = 2, 已接收 = 0, 丢失 = 2 (100.0% 丢失)
 ```
@@ -331,6 +340,7 @@ CSV 字段说明：`timestamp,seq,host,ip,port,elapsed_ms,success,error,local_ad
 | 多IP域名测试 | `tcping -v cdn.example.com 80` | 查看域名所有IP并测试首个IP |
 | CSV记录 | `tcping -o example.com` | 将结果保存为CSV文件 |
 | 结果带时间戳 | `tcping -D example.com 443` | 每条结果显示时间戳，便于对时排障 |
+| 英文输出 | `tcping --lang en example.com 443` | 将帮助、错误、统计和连接结果切换为英文 |
 
 
 
