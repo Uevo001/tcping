@@ -752,7 +752,6 @@ type messages struct {
 	summaryRTT           string
 	summaryJitter        string
 	errorPrefix          string
-	interrupted          string
 	csvOpenError         string
 	csvCloseError        string
 	csvFlushError        string
@@ -788,12 +787,11 @@ var englishMessages = messages{
 	dnsPortRange:         "DNS port must be an integer between 1 and 65535",
 	missingHost:          "host argument is required\n\nUsage: tcping [options] <host> [port]\nTry 'tcping -h' for more information",
 	versionLine:          "%s version %s\n",
-	summaryHeader:        "\n\n--- TCP ping statistics for %s port %s ---\n",
+	summaryHeader:        "\n--- TCP ping statistics for %s port %s ---\n",
 	summaryCounts:        "Sent = %d, Received = %d, Lost = %d (%.1f%% loss)\n",
 	summaryRTT:           "Round-trip time (RTT): min = %.2fms, max = %.2fms, avg = %.2fms\n",
 	summaryJitter:        "Jitter: avg = %.2fms\n",
 	errorPrefix:          "Error: %v\n",
-	interrupted:          "\nOperation interrupted.\n",
 	csvOpenError:         "failed to open CSV file %s: %v\n",
 	csvCloseError:        "failed to close CSV file: %v\n",
 	csvFlushError:        "CSV flush error: %v\n",
@@ -829,12 +827,11 @@ var chineseMessages = messages{
 	dnsPortRange:         "DNS 端口号必须是 1 到 65535 之间的整数",
 	missingHost:          "需要提供主机参数\n\n用法: tcping [选项] <主机> [端口]\n尝试 'tcping -h' 获取更多信息",
 	versionLine:          "%s 版本 %s\n",
-	summaryHeader:        "\n\n--- 目标 %s 端口 %s 的 TCP ping 统计 ---\n",
+	summaryHeader:        "\n--- 目标 %s 端口 %s 的 TCP ping 统计 ---\n",
 	summaryCounts:        "已发送 = %d, 已接收 = %d, 丢失 = %d (%.1f%% 丢失)\n",
 	summaryRTT:           "往返时间(RTT): 最小 = %.2fms, 最大 = %.2fms, 平均 = %.2fms\n",
 	summaryJitter:        "抖动(Jitter): 平均 = %.2fms\n",
 	errorPrefix:          "错误: %v\n",
-	interrupted:          "\n操作被中断。\n",
 	csvOpenError:         "无法打开 CSV 文件 %s: %v\n",
 	csvCloseError:        "关闭 CSV 文件失败: %v\n",
 	csvFlushError:        "CSV flush 错误: %v\n",
@@ -1074,7 +1071,6 @@ func main() {
 	var runErr error
 	select {
 	case <-interrupt:
-		fmt.Print(msg(opts.Language).interrupted)
 		cancel()
 		runErr = <-done
 	case runErr = <-done:
